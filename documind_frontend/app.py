@@ -3,7 +3,7 @@ import streamlit as st
 import sys
 import hashlib
 from pathlib import Path
-
+import gc
 
 # ==================================================
 # 1. PAGE CONFIGURATION
@@ -79,7 +79,6 @@ def get_backend():
 # ==================================================
 
 DEFAULT_STATE = {
-    "documents": [],
     "chunks": [],
     "vector_store": None,
     "combined_results": [],
@@ -91,7 +90,6 @@ DEFAULT_STATE = {
 }
 
 for key, value in DEFAULT_STATE.items():
-
     if key not in st.session_state:
         st.session_state[key] = value
 
@@ -381,70 +379,69 @@ else:
 st.write("")
 
 
+
 # ==================================================
-# 9. PROCESS DOCUMENT
+# 9. PROCESS DOCUMENT - MEMORY OPTIMIZED
 # ==================================================
 
-if st.button(
-    "🚀 Process Document",
-    use_container_width=True
-):
+if st.button("🚀 Process Document", use_container_width=True):
 
     new_documents = []
-    source_key = None
-    source_name = None
-
-    # ----------------------------------------------
-    # VALIDATE INPUT
-    # ----------------------------------------------
-
-    if input_type == "PDF Document":
-
-        if pdf_file is None:
-
-            st.warning("Please upload a PDF document.")
-            st.stop()
-
-        file_bytes = pdf_file.getvalue()
-
-        source_key = hashlib.sha256(file_bytes).hexdigest()
-        source_name = pdf_file.name
-
-        if source_key in st.session_state.processed_sources:
-
-            st.info("This document has already been processed.")
-            st.stop()
-
-    else:
-
-        if not url.strip():
-
-            st.warning("Please enter a website URL.")
-            st.stop()
-
-        source_key = hashlib.sha256(
-            url.strip().encode("utf-8")
-        ).hexdigest()
-
-        source_name = url.strip()
-
-        if source_key in st.session_state.processed_sources:
-
-            st.info("This website has already been processed.")
-            st.stop()
-
-    # ----------------------------------------------
-    # LOAD BACKEND ONLY WHEN REQUIRED
-    # ----------------------------------------------
+    new_chunks = []
+    file_path = None
 
     try:
+        # ------------------------------------------
+        # VALIDATE INPUT
+        # ------------------------------------------
 
-        with st.spinner("Initializing DocuMind backend..."):
+        if input_type == "PDF Document":
 
+            if pdf_file is None:
+                st.warning("Please upload a PDF document.")
+                st.stop()
+
+            # Limit upload size to 10 MB
+            if pdf_file.size > 10 * 1024 * 1024:
+                st.error("PDF is too large. Please upload a PDF below 10 MB.")
+                st.stop()
+
+            # Hash without creating another full bytes copy
+            source_key = hashlib.sha256(
+                pdf_file.getbuffer()
+            ).hexdigest()
+
+            source_name = pdf_file.name
+
+            if source_key in st.session_state.processed_sources:
+                st.info("This document has already been processed.")
+                st.stop()
+
+        else:
+
+            if not url.strip():
+                st.warning("Please enter a website URL.")
+                st.stop()
+
+            source_key = hashlib.sha256(
+                url.strip().encode("utf-8")
+            ).hexdigest()
+
+            source_name = url.strip()
+
+            if source_key in st.session_state.processed_sources:
+                st.info("This website has already been processed.")
+                st.stop()
+
+        # ------------------------------------------
+        # LOAD BACKEND
+        # ------------------------------------------
+
+        with st.spinner("Initializing DocuMind..."):
             backend = get_backend()
 
         # ------------------------------------------
-        # PDF PROCESSING
+        # LOAD PDF OR URL
         # ------------------------------------------
 
         if input_type == "PDF Document":
@@ -455,79 +452,75 @@ if st.button(
             file_path = data_dir / Path(pdf_file.name).name
 
             with open(file_path, "wb") as file:
-                file.write(file_bytes)
+                file.write(pdf_file.getbuffer())
 
-            with st.spinner("Reading your PDF document..."):
-
+            with st.spinner("Reading PDF..."):
                 new_documents = backend["load_pdf"](
                     str(file_path)
                 )
 
-        # ------------------------------------------
-        # URL PROCESSING
-        # ------------------------------------------
-
         else:
 
-            with st.spinner("Fetching website content..."):
-
+            with st.spinner("Fetching website..."):
                 new_documents = backend["load_url"](
                     url.strip()
                 )
 
-        # ------------------------------------------
-        # CHECK DOCUMENTS
-        # ------------------------------------------
-
         if not new_documents:
-
-            st.warning("No content found in the given source.")
+            st.warning("No content found.")
             st.stop()
 
         # ------------------------------------------
         # CHUNKING
-        # Process only newly loaded documents
         # ------------------------------------------
 
-        with st.spinner("Splitting documents into chunks..."):
+        with st.spinner("Creating text chunks..."):
 
             new_chunks = backend["get_chunks"](
                 new_documents
             )
 
         if not new_chunks:
-
             st.warning("No chunks generated.")
             st.stop()
 
+        # Release extracted documents as soon as possible
+        del new_documents
+        new_documents = []
+        gc.collect()
+
         # ------------------------------------------
-        # VECTOR DATABASE
+        # CREATE / UPDATE VECTOR STORE
         # ------------------------------------------
 
-        with st.spinner("Updating ChromaDB..."):
+        with st.spinner("Updating vector database..."):
 
-            if st.session_state.vector_store is None:
+            batch_size = 16
 
-                vector_store = backend["add_in_vector_store"](
-                    new_chunks
-                )
+            for start in range(0, len(new_chunks), batch_size):
 
-                st.session_state.vector_store = vector_store
+                batch = new_chunks[start:start + batch_size]
 
-            else:
+                if st.session_state.vector_store is None:
 
-                # Chroma supports adding documents
-                # to an existing vector store.
+                    vector_store = backend["add_in_vector_store"](
+                        batch
+                    )
 
-                st.session_state.vector_store.add_documents(
-                    new_chunks
-                )
+                    st.session_state.vector_store = vector_store
+
+                else:
+
+                    st.session_state.vector_store.add_documents(
+                        batch
+                    )
+
+                del batch
+                gc.collect()
 
         # ------------------------------------------
         # UPDATE SESSION STATE
         # ------------------------------------------
-
-        st.session_state.documents.extend(new_documents)
 
         st.session_state.chunks.extend(new_chunks)
 
@@ -535,19 +528,35 @@ if st.button(
 
         st.session_state.document_names.append(source_name)
 
-        st.success("Documents successfully stored in ChromaDB!")
+        st.success(
+            f"Successfully processed {source_name}!"
+        )
 
     except Exception as e:
 
         st.error(f"Document processing error: {e}")
+
+    finally:
+
+        # Release temporary objects
+        new_documents.clear()
+        new_chunks.clear()
+
+        if file_path is not None and file_path.exists():
+            try:
+                file_path.unlink()
+            except OSError:
+                pass
+
+        gc.collect()
+
 
 
 # ==================================================
 # 10. DOCUMENT STATISTICS
 # ==================================================
 
-if st.session_state.documents:
-
+if st.session_state.document_names:
     st.divider()
 
     st.markdown(
@@ -562,7 +571,7 @@ if st.session_state.documents:
         st.markdown(f"""
         <div class="metric-card">
             <div class="metric-value">
-                {len(st.session_state.documents)}
+                {len(st.session_state.document_names)}
             </div>
             <div class="metric-label">
                 Loaded Documents
