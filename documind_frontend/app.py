@@ -1,0 +1,781 @@
+
+import streamlit as st
+import sys
+import hashlib
+from pathlib import Path
+
+
+# ==================================================
+# 1. PAGE CONFIGURATION
+# ==================================================
+
+st.set_page_config(
+    page_title="DOCUMIND | AI Document Assistant",
+    page_icon="🤖",
+    layout="wide",
+    initial_sidebar_state="collapsed"
+)
+
+
+# ==================================================
+# 2. PROJECT PATH
+# ==================================================
+
+PROJECT_ROOT = Path(__file__).resolve().parent.parent
+
+if str(PROJECT_ROOT) not in sys.path:
+    sys.path.insert(0, str(PROJECT_ROOT))
+
+
+# ==================================================
+# 3. LAZY BACKEND IMPORTS + CACHING
+# ==================================================
+
+@st.cache_resource
+def get_backend():
+
+    from config import DATA_DIR
+
+    from documind_backend.rag_pipeline import (
+        load_pdf,
+        load_url,
+        get_chunks,
+        generate_llm_response
+    )
+
+    from documind_backend.bm25_store.create_bm25 import (
+        bm25_keyword_search
+    )
+
+    from documind_backend.vector_store.create_vector_db import (
+        add_in_vector_store,
+        return_vector_store_results
+    )
+
+    from documind_backend.reranked_docs.preprocess_resullts import (
+        preprocess_combined_resullts
+    )
+
+    from documind_backend.reranked_docs.reranked_retrived_docs import (
+        create_ranked_docs
+    )
+
+    return {
+        "DATA_DIR": DATA_DIR,
+        "load_pdf": load_pdf,
+        "load_url": load_url,
+        "get_chunks": get_chunks,
+        "generate_llm_response": generate_llm_response,
+        "bm25_keyword_search": bm25_keyword_search,
+        "add_in_vector_store": add_in_vector_store,
+        "return_vector_store_results": return_vector_store_results,
+        "preprocess_combined_resullts": preprocess_combined_resullts,
+        "create_ranked_docs": create_ranked_docs
+    }
+
+
+# ==================================================
+# 4. SESSION STATE
+# ==================================================
+
+DEFAULT_STATE = {
+    "documents": [],
+    "chunks": [],
+    "vector_store": None,
+    "combined_results": [],
+    "retrived_results": [],
+    "reranked_results": [],
+    "llm_results": "",
+    "processed_sources": set(),
+    "document_names": []
+}
+
+for key, value in DEFAULT_STATE.items():
+
+    if key not in st.session_state:
+        st.session_state[key] = value
+
+
+# ==================================================
+# 5. CUSTOM CSS
+# ==================================================
+
+st.markdown("""
+<style>
+
+/* MAIN BACKGROUND */
+
+.stApp {
+    background-color: #202719;
+    color: #F5F5E9;
+}
+
+.block-container {
+    padding-top: 2rem;
+    padding-bottom: 3rem;
+    max-width: 1150px;
+}
+
+/* GLOBAL TEXT */
+
+.stApp,
+.stApp p,
+.stApp label,
+.stApp span,
+.stApp li,
+.stApp .stMarkdown {
+    color: #F1F3E8;
+}
+
+/* MAIN HEADING */
+
+.main-title {
+    font-size: 42px;
+    font-weight: 800;
+    color: #D5E6A6;
+    letter-spacing: -1.5px;
+    margin-bottom: 0;
+}
+
+.subtitle {
+    font-size: 16px;
+    color: #C0C8B2;
+    margin-top: 5px;
+    margin-bottom: 25px;
+}
+
+/* SECTION HEADINGS */
+
+.section-title {
+    font-size: 22px;
+    font-weight: 700;
+    color: #D5E6A6;
+    margin-bottom: 5px;
+}
+
+.section-description {
+    color: #C0C8B2;
+    font-size: 14px;
+    margin-bottom: 18px;
+}
+
+/* CARDS */
+
+.custom-card,
+.metric-card {
+    background-color: #303A29;
+    padding: 22px;
+    border-radius: 14px;
+    border: 1px solid #536044;
+    margin-bottom: 15px;
+}
+
+.metric-card {
+    text-align: center;
+}
+
+.metric-value {
+    font-size: 27px;
+    font-weight: 800;
+    color: #D5E6A6;
+}
+
+.metric-label {
+    font-size: 13px;
+    color: #D0D6C4;
+    margin-top: 4px;
+}
+
+/* ANSWER */
+
+.answer-card {
+    background-color: #303A29;
+    border: 1px solid #536044;
+    border-left: 5px solid #A3B86C;
+    border-radius: 12px;
+    padding: 22px;
+    margin-top: 15px;
+    color: #F1F3E8;
+}
+
+/* BUTTONS */
+
+div.stButton > button {
+    background-color: #829B50;
+    color: #FFFFFF;
+    border-radius: 9px;
+    border: none;
+    padding: 10px 20px;
+    font-weight: 600;
+    min-height: 45px;
+    transition: 0.2s;
+}
+
+div.stButton > button:hover {
+    background-color: #A3B86C;
+    color: #172010;
+    border: none;
+}
+
+/* TEXT INPUT */
+
+.stTextInput input {
+    background-color: #303A29;
+    color: #FFFFFF;
+    border: 1px solid #64734E;
+    border-radius: 9px;
+}
+
+.stTextInput input::placeholder {
+    color: #B9C3A9;
+    opacity: 1;
+}
+
+.stTextInput input:focus {
+    border-color: #A3B86C;
+    box-shadow: 0 0 0 1px #A3B86C;
+}
+
+/* FILE UPLOADER */
+
+[data-testid="stFileUploader"] {
+    background-color: #303A29;
+    border: 1px dashed #A3B86C;
+    border-radius: 12px;
+    padding: 15px;
+}
+
+[data-testid="stFileUploader"] section {
+    background-color: #303A29;
+}
+
+[data-testid="stFileUploader"] button {
+    background-color: #829B50;
+    color: white;
+}
+
+/* RADIO BUTTONS */
+
+div[role="radiogroup"] {
+    gap: 20px;
+}
+
+div[role="radiogroup"] label {
+    color: #F1F3E8 !important;
+}
+
+/* EXPANDER */
+
+[data-testid="stExpander"] {
+    background-color: #303A29;
+    border: 1px solid #536044;
+    border-radius: 12px;
+}
+
+/* CONTAINERS */
+
+[data-testid="stVerticalBlockBorderWrapper"] {
+    background-color: #303A29;
+    border-color: #536044;
+    border-radius: 12px;
+}
+
+/* DIVIDER */
+
+hr {
+    border-color: #536044;
+}
+
+/* PROGRESS BAR */
+
+.stProgress > div > div > div > div {
+    background-color: #A3B86C;
+}
+
+/* ALERTS */
+
+[data-testid="stAlert"] {
+    border-radius: 10px;
+}
+
+/* FOOTER */
+
+.footer {
+    text-align: center;
+    color: #AEB99B;
+    font-size: 13px;
+}
+
+</style>
+""", unsafe_allow_html=True)
+
+
+# ==================================================
+# 6. HEADER
+# ==================================================
+
+st.markdown(
+    '<div class="main-title">🤖 DocuMind</div>',
+    unsafe_allow_html=True
+)
+
+st.markdown(
+    '<div class="subtitle">'
+    'Your intelligent AI-powered document assistant. '
+    'Upload documents, search information, and get meaningful answers.'
+    '</div>',
+    unsafe_allow_html=True
+)
+
+st.divider()
+
+
+# ==================================================
+# 7. DOCUMENT UPLOAD SECTION
+# ==================================================
+
+st.markdown(
+    '<div class="section-title">📂 Add Your Documents</div>',
+    unsafe_allow_html=True
+)
+
+st.markdown(
+    '<div class="section-description">'
+    'Choose a PDF document or enter a website URL to get started.'
+    '</div>',
+    unsafe_allow_html=True
+)
+
+input_type = st.radio(
+    "Choose your source",
+    ["PDF Document", "Website URL"],
+    horizontal=True,
+    label_visibility="collapsed"
+)
+
+
+# ==================================================
+# 8. INPUT SOURCE
+# ==================================================
+
+pdf_file = None
+url = ""
+
+if input_type == "PDF Document":
+
+    pdf_file = st.file_uploader(
+        "Upload PDF Document",
+        type=["pdf"],
+        help="Select a PDF document from your computer."
+    )
+
+else:
+
+    url = st.text_input(
+        "Website URL",
+        placeholder="https://example.com",
+        help="Enter the complete website URL."
+    )
+
+
+st.write("")
+
+
+# ==================================================
+# 9. PROCESS DOCUMENT
+# ==================================================
+
+if st.button(
+    "🚀 Process Document",
+    use_container_width=True
+):
+
+    new_documents = []
+    source_key = None
+    source_name = None
+
+    # ----------------------------------------------
+    # VALIDATE INPUT
+    # ----------------------------------------------
+
+    if input_type == "PDF Document":
+
+        if pdf_file is None:
+
+            st.warning("Please upload a PDF document.")
+            st.stop()
+
+        file_bytes = pdf_file.getvalue()
+
+        source_key = hashlib.sha256(file_bytes).hexdigest()
+        source_name = pdf_file.name
+
+        if source_key in st.session_state.processed_sources:
+
+            st.info("This document has already been processed.")
+            st.stop()
+
+    else:
+
+        if not url.strip():
+
+            st.warning("Please enter a website URL.")
+            st.stop()
+
+        source_key = hashlib.sha256(
+            url.strip().encode("utf-8")
+        ).hexdigest()
+
+        source_name = url.strip()
+
+        if source_key in st.session_state.processed_sources:
+
+            st.info("This website has already been processed.")
+            st.stop()
+
+    # ----------------------------------------------
+    # LOAD BACKEND ONLY WHEN REQUIRED
+    # ----------------------------------------------
+
+    try:
+
+        with st.spinner("Initializing DocuMind backend..."):
+
+            backend = get_backend()
+
+        # ------------------------------------------
+        # PDF PROCESSING
+        # ------------------------------------------
+
+        if input_type == "PDF Document":
+
+            data_dir = Path(backend["DATA_DIR"])
+            data_dir.mkdir(parents=True, exist_ok=True)
+
+            file_path = data_dir / Path(pdf_file.name).name
+
+            with open(file_path, "wb") as file:
+                file.write(file_bytes)
+
+            with st.spinner("Reading your PDF document..."):
+
+                new_documents = backend["load_pdf"](
+                    str(file_path)
+                )
+
+        # ------------------------------------------
+        # URL PROCESSING
+        # ------------------------------------------
+
+        else:
+
+            with st.spinner("Fetching website content..."):
+
+                new_documents = backend["load_url"](
+                    url.strip()
+                )
+
+        # ------------------------------------------
+        # CHECK DOCUMENTS
+        # ------------------------------------------
+
+        if not new_documents:
+
+            st.warning("No content found in the given source.")
+            st.stop()
+
+        # ------------------------------------------
+        # CHUNKING
+        # Process only newly loaded documents
+        # ------------------------------------------
+
+        with st.spinner("Splitting documents into chunks..."):
+
+            new_chunks = backend["get_chunks"](
+                new_documents
+            )
+
+        if not new_chunks:
+
+            st.warning("No chunks generated.")
+            st.stop()
+
+        # ------------------------------------------
+        # VECTOR DATABASE
+        # ------------------------------------------
+
+        with st.spinner("Updating ChromaDB..."):
+
+            if st.session_state.vector_store is None:
+
+                vector_store = backend["add_in_vector_store"](
+                    new_chunks
+                )
+
+                st.session_state.vector_store = vector_store
+
+            else:
+
+                # Chroma supports adding documents
+                # to an existing vector store.
+
+                st.session_state.vector_store.add_documents(
+                    new_chunks
+                )
+
+        # ------------------------------------------
+        # UPDATE SESSION STATE
+        # ------------------------------------------
+
+        st.session_state.documents.extend(new_documents)
+
+        st.session_state.chunks.extend(new_chunks)
+
+        st.session_state.processed_sources.add(source_key)
+
+        st.session_state.document_names.append(source_name)
+
+        st.success("Documents successfully stored in ChromaDB!")
+
+    except Exception as e:
+
+        st.error(f"Document processing error: {e}")
+
+
+# ==================================================
+# 10. DOCUMENT STATISTICS
+# ==================================================
+
+if st.session_state.documents:
+
+    st.divider()
+
+    st.markdown(
+        '<div class="section-title">📊 Document Overview</div>',
+        unsafe_allow_html=True
+    )
+
+    col1, col2, col3 = st.columns(3)
+
+    with col1:
+
+        st.markdown(f"""
+        <div class="metric-card">
+            <div class="metric-value">
+                {len(st.session_state.documents)}
+            </div>
+            <div class="metric-label">
+                Loaded Documents
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    with col2:
+
+        st.markdown(f"""
+        <div class="metric-card">
+            <div class="metric-value">
+                {len(st.session_state.chunks)}
+            </div>
+            <div class="metric-label">
+                Text Chunks
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    with col3:
+
+        st.markdown(f"""
+        <div class="metric-card">
+            <div class="metric-value">
+                {"Ready" if st.session_state.vector_store is not None else "Pending"}
+            </div>
+            <div class="metric-label">
+                Vector Database
+            </div>
+        </div>
+        """, unsafe_allow_html=True)
+
+    # Show loaded source names
+
+    with st.expander("View loaded documents"):
+
+        for name in st.session_state.document_names:
+
+            st.write(f"📄 {name}")
+
+
+# ==================================================
+# 11. DOCUMENT SEARCH
+# ==================================================
+
+if st.session_state.vector_store is not None:
+
+    st.divider()
+
+    st.markdown(
+        '<div class="section-title">🔍 Ask Your Documents</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="section-description">'
+        'Ask any question related to your uploaded documents '
+        'or website content.'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    query = st.text_input(
+        "Your Question",
+        placeholder="e.g. What are the main concepts explained in this document?",
+        label_visibility="collapsed"
+    )
+
+    if st.button(
+        "🔎 Search & Generate Answer",
+        use_container_width=True
+    ):
+
+        if not query.strip():
+
+            st.warning("Please enter a question.")
+
+        else:
+
+            try:
+
+                # ----------------------------------
+                # LOAD CACHED BACKEND
+                # ----------------------------------
+
+                backend = get_backend()
+
+                # ----------------------------------
+                # HYBRID RETRIEVAL
+                # ----------------------------------
+
+                with st.spinner("Searching relevant information..."):
+
+                    # Vector search
+
+                    vector_results = backend[
+                        "return_vector_store_results"
+                    ](
+                        query,
+                        k=3
+                    )
+
+                    # BM25 keyword search
+
+                    bm25_results = backend[
+                        "bm25_keyword_search"
+                    ](
+                        st.session_state.chunks,
+                        query
+                    )
+
+                    # Combine results
+
+                    combined_results = (
+                        vector_results + bm25_results
+                    )
+
+                    st.session_state.combined_results = (
+                        combined_results
+                    )
+
+                    # Remove duplicates
+
+                    retrieved_results = backend[
+                        "preprocess_combined_resullts"
+                    ](
+                        combined_results
+                    )
+
+                    st.session_state.retrived_results = (
+                        retrieved_results
+                    )
+
+                    # Reranking
+
+                    reranked_results = backend[
+                        "create_ranked_docs"
+                    ](
+                        retrieved_results,
+                        query
+                    )
+
+                    st.session_state.reranked_results = (
+                        reranked_results
+                    )
+
+                # ----------------------------------
+                # LLM RESPONSE GENERATION
+                # ----------------------------------
+
+                with st.spinner(
+                    "DocuMind AI is generating your answer..."
+                ):
+
+                    llm_response = backend[
+                        "generate_llm_response"
+                    ](
+                        query,
+                        reranked_results
+                    )
+
+                    st.session_state.llm_results = llm_response
+
+                st.success("Answer generated successfully!")
+
+            except Exception as e:
+
+                st.error(f"Search error: {e}")
+
+
+# ==================================================
+# 12. AI ANSWER DISPLAY
+# ==================================================
+
+if st.session_state.llm_results:
+
+    st.divider()
+
+    st.markdown(
+        '<div class="section-title">🤖 DocuMind AI Answer</div>',
+        unsafe_allow_html=True
+    )
+
+    st.markdown(
+        '<div class="section-description">'
+        'Here is the answer generated using your retrieved document content.'
+        '</div>',
+        unsafe_allow_html=True
+    )
+
+    with st.container(border=True):
+
+        st.markdown(st.session_state.llm_results)
+
+
+# ==================================================
+# 13. FOOTER
+# ==================================================
+
+st.divider()
+
+st.markdown(
+    """
+    <div style="
+        text-align:center;
+        color:#AEB99B;
+        font-size:13px;
+    ">
+        Built with ❤️ using Streamlit, LangChain, ChromaDB & AI
+        <br>
+        DocuMind | Intelligent Document Question Answering
+    </div>
+    """,
+    unsafe_allow_html=True
+)

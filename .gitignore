@@ -1,0 +1,30 @@
+
+# Virtual environments
+venv/
+.venv/
+env/
+
+# Environment variables
+.env
+.env.*
+!.env.example
+
+# Python cache
+__pycache__/
+*.pyc
+*.log
+
+# IDE
+.idea/
+.vscode/
+
+# Chroma database
+chroma_db/
+**/chroma_db/
+
+# BM25 generated database
+bm25_store/
+**/bm25_store/
+
+# Private documents
+data/
