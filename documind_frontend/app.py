@@ -31,7 +31,7 @@ if str(PROJECT_ROOT) not in sys.path:
 # 3. LAZY BACKEND IMPORTS + CACHING
 # ==================================================
 
-@st.cache_resource
+@st.cache_resource(show_spinner=False)
 def get_backend():
 
     from config import DATA_DIR
@@ -98,14 +98,18 @@ for key, value in DEFAULT_STATE.items():
 # 5. CUSTOM CSS
 # ==================================================
 
+
+
 st.markdown("""
 <style>
 
-/* MAIN BACKGROUND */
+/* ==================================================
+   1. MAIN BACKGROUND
+================================================== */
 
 .stApp {
-    background-color: #202719;
-    color: #F5F5E9;
+    background-color: #18181B;
+    color: #FAFAFA;
 }
 
 .block-container {
@@ -114,7 +118,9 @@ st.markdown("""
     max-width: 1150px;
 }
 
-/* GLOBAL TEXT */
+/* ==================================================
+   2. GLOBAL TEXT
+================================================== */
 
 .stApp,
 .stApp p,
@@ -122,49 +128,55 @@ st.markdown("""
 .stApp span,
 .stApp li,
 .stApp .stMarkdown {
-    color: #F1F3E8;
+    color: #E4E4E7;
 }
 
-/* MAIN HEADING */
+/* ==================================================
+   3. MAIN HEADING
+================================================== */
 
 .main-title {
     font-size: 42px;
     font-weight: 800;
-    color: #D5E6A6;
+    color: #FB923C;
     letter-spacing: -1.5px;
     margin-bottom: 0;
 }
 
 .subtitle {
     font-size: 16px;
-    color: #C0C8B2;
+    color: #A1A1AA;
     margin-top: 5px;
     margin-bottom: 25px;
 }
 
-/* SECTION HEADINGS */
+/* ==================================================
+   4. SECTION HEADINGS
+================================================== */
 
 .section-title {
     font-size: 22px;
     font-weight: 700;
-    color: #D5E6A6;
+    color: #FDBA74;
     margin-bottom: 5px;
 }
 
 .section-description {
-    color: #C0C8B2;
+    color: #A1A1AA;
     font-size: 14px;
     margin-bottom: 18px;
 }
 
-/* CARDS */
+/* ==================================================
+   5. CARDS
+================================================== */
 
 .custom-card,
 .metric-card {
-    background-color: #303A29;
+    background-color: #27272A;
     padding: 22px;
     border-radius: 14px;
-    border: 1px solid #536044;
+    border: 1px solid #3F3F46;
     margin-bottom: 15px;
 }
 
@@ -175,137 +187,207 @@ st.markdown("""
 .metric-value {
     font-size: 27px;
     font-weight: 800;
-    color: #D5E6A6;
+    color: #FB923C;
 }
 
 .metric-label {
     font-size: 13px;
-    color: #D0D6C4;
+    color: #D4D4D8;
     margin-top: 4px;
 }
 
-/* ANSWER */
+/* ==================================================
+   6. ANSWER CARD
+================================================== */
 
 .answer-card {
-    background-color: #303A29;
-    border: 1px solid #536044;
-    border-left: 5px solid #A3B86C;
+    background-color: #27272A;
+    border: 1px solid #3F3F46;
+    border-left: 5px solid #F97316;
     border-radius: 12px;
     padding: 22px;
     margin-top: 15px;
-    color: #F1F3E8;
+    color: #FAFAFA;
 }
 
-/* BUTTONS */
+/* ==================================================
+   7. BUTTONS
+================================================== */
 
 div.stButton > button {
-    background-color: #829B50;
+    background-color: #EA580C;
     color: #FFFFFF;
     border-radius: 9px;
-    border: none;
+    border: 1px solid #EA580C;
     padding: 10px 20px;
     font-weight: 600;
     min-height: 45px;
-    transition: 0.2s;
+    transition: all 0.2s ease;
 }
 
 div.stButton > button:hover {
-    background-color: #A3B86C;
-    color: #172010;
-    border: none;
+    background-color: #FB923C;
+    color: #18181B;
+    border-color: #FB923C;
 }
 
-/* TEXT INPUT */
+div.stButton > button:focus {
+    box-shadow: 0 0 0 2px #FDBA74;
+    outline: none;
+}
+
+/* ==================================================
+   8. TEXT INPUT
+================================================== */
 
 .stTextInput input {
-    background-color: #303A29;
+    background-color: #27272A;
     color: #FFFFFF;
-    border: 1px solid #64734E;
+    border: 1px solid #52525B;
     border-radius: 9px;
 }
 
 .stTextInput input::placeholder {
-    color: #B9C3A9;
+    color: #A1A1AA;
     opacity: 1;
 }
 
 .stTextInput input:focus {
-    border-color: #A3B86C;
-    box-shadow: 0 0 0 1px #A3B86C;
+    border-color: #FB923C;
+    box-shadow: 0 0 0 1px #FB923C;
 }
 
-/* FILE UPLOADER */
+/* ==================================================
+   9. FILE UPLOADER
+================================================== */
 
 [data-testid="stFileUploader"] {
-    background-color: #303A29;
-    border: 1px dashed #A3B86C;
+    background-color: #27272A;
+    border: 1px dashed #F97316;
     border-radius: 12px;
     padding: 15px;
 }
 
 [data-testid="stFileUploader"] section {
-    background-color: #303A29;
+    background-color: #27272A;
 }
 
 [data-testid="stFileUploader"] button {
-    background-color: #829B50;
-    color: white;
+    background-color: #EA580C;
+    color: #FFFFFF;
+    border: none;
+    border-radius: 7px;
 }
 
-/* RADIO BUTTONS */
+[data-testid="stFileUploader"] button:hover {
+    background-color: #FB923C;
+    color: #18181B;
+}
+
+/* ==================================================
+   10. RADIO BUTTONS
+================================================== */
 
 div[role="radiogroup"] {
     gap: 20px;
 }
 
 div[role="radiogroup"] label {
-    color: #F1F3E8 !important;
+    color: #E4E4E7 !important;
 }
 
-/* EXPANDER */
+/* ==================================================
+   11. EXPANDER
+================================================== */
 
 [data-testid="stExpander"] {
-    background-color: #303A29;
-    border: 1px solid #536044;
+    background-color: #27272A;
+    border: 1px solid #3F3F46;
     border-radius: 12px;
 }
 
-/* CONTAINERS */
+[data-testid="stExpander"] summary {
+    color: #FAFAFA;
+}
+
+/* ==================================================
+   12. CONTAINERS
+================================================== */
 
 [data-testid="stVerticalBlockBorderWrapper"] {
-    background-color: #303A29;
-    border-color: #536044;
+    background-color: #27272A;
+    border-color: #3F3F46;
     border-radius: 12px;
 }
 
-/* DIVIDER */
+/* ==================================================
+   13. DIVIDERS
+================================================== */
 
 hr {
-    border-color: #536044;
+    border-color: #3F3F46;
 }
 
-/* PROGRESS BAR */
+/* ==================================================
+   14. PROGRESS BAR
+================================================== */
 
 .stProgress > div > div > div > div {
-    background-color: #A3B86C;
+    background-color: #F97316;
 }
 
-/* ALERTS */
+/* ==================================================
+   15. ALERTS
+================================================== */
 
 [data-testid="stAlert"] {
     border-radius: 10px;
 }
 
-/* FOOTER */
+/* ==================================================
+   16. FOOTER
+================================================== */
 
 .footer {
     text-align: center;
-    color: #AEB99B;
+    color: #A1A1AA;
     font-size: 13px;
+}
+
+/* ==================================================
+   17. SCROLLBAR
+================================================== */
+
+::-webkit-scrollbar {
+    width: 8px;
+}
+
+::-webkit-scrollbar-track {
+    background: #18181B;
+}
+
+::-webkit-scrollbar-thumb {
+    background: #52525B;
+    border-radius: 10px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+    background: #EA580C;
+}
+
+/* ==================================================
+   18. SELECTION
+================================================== */
+
+::selection {
+    background-color: #EA580C;
+    color: #FFFFFF;
 }
 
 </style>
 """, unsafe_allow_html=True)
+
+
 
 
 # ==================================================
